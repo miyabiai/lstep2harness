@@ -13,6 +13,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "wrangler": "WRANGLER_WRITE_LOGS=false WRANGLER_SEND_METRICS=false node ./node_modules/wrangler/bin/wrangler.js",
     "prepare": "npm run build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
@@ -22,7 +23,8 @@
   "dependencies": {
     "commander": "^13.1.0",
     "playwright-core": "^1.64.1",
-    "smol-toml": "^1.9.1"
+    "smol-toml": "^1.9.1",
+    "wrangler": "4.150.0"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",

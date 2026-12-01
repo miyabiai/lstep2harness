@@ -194,7 +194,7 @@ export async function runBridge(connection: HarnessConnection, options: BridgeOp
     if (!channelSecret) throw new Error("LINE_CHANNEL_SECRET（.env）が空です。LINE Developers の Messaging API チャネルの「チャネルシークレット」を .env に貼ってください");
     const run = options.run ?? runCommand;
     const cfEnv = cloudflareEnv(connection, env);
-    const [cmd, ...pre] = wranglerCommand(bridgeDir, env.LSTEP2HARNESS_WRANGLER);
+    const [cmd, ...pre] = wranglerCommand(env.LSTEP2HARNESS_WRANGLER);
     const deployed = await run(cmd, [...pre, "deploy"], bridgeDir, undefined, cfEnv);
     // wrangler deploy が表示する Worker の URL（https://<名前>.<サブドメイン>.workers.dev）からサブドメインを読む
     const shown = deployed.match(new RegExp(`https://${state.worker_name.replace(/[^A-Za-z0-9-]/g, "")}\\.([A-Za-z0-9-]+)\\.workers\\.dev`));

@@ -21,7 +21,8 @@
 
 1. Node.js 22.13 以上があるか確かめる（`node -v`）。ない・古い場合は、入れ方を利用者に案内して止まる
 2. 管理画面から設定も補う場合（`--route hybrid`）などは、Google Chrome が入っているか確かめる。なければ利用者に入れてもらう。管理画面内部の読み取り口の利用は、下の「取得して移行計画を作る」に従う
-3. `npm ci` を実行する（ビルドも自動で行われる。終了コード 0 で `dist/cli.js` ができていれば成功）。失敗したらエラーの最後の数行を利用者に伝える
+3. 移行ツールのフォルダで `npm ci --include=optional` を実行する。Wrangler と OS・CPU に合う部品の導入、移行ツールのビルドがまとめて行われる。本番に接続する場合は `npm run wrangler -- --version` で起動できることを確かめる
+4. インストールや起動で失敗したら、エラーの最後の数行を確認する。Mac では `sw_vers -productVersion` と `node -p process.arch` を確認する（macOS 13.5 以上。Apple Silicon 用の Node.js なら `arm64`）。`ENOTFOUND` など npm への接続エラーなら、実行環境から公式レジストリ `registry.npmjs.org` に届くかを確認する
 
 ## 本番の L Harness へつなぐ（connect）
 
@@ -31,8 +32,10 @@ node dist/cli.js connect
 
 - L Harness の導入フォルダ（`~/.line-harness` など。中の `.line-harness-config.json` か `apps/worker/wrangler.toml`）から D1 の名前・Worker の URL を読み、D1 の `line_accounts` を読んで移行先を決める。L Harness には書き込まない（このフォルダに `lstep2harness.config.json` と `.env` の空欄を作る）
 - 利用者が L Harness を入れた場所を言っていれば、最初から `--harness-dir <その場所>` を付ける
-- Cloudflare にログイン済みかどうか分からなければ、まず `connect` を実行してみてよい（ログインが要れば下のエラーになる）。利用者が複数の Cloudflare アカウントを自前のコマンドで切り替えている場合は、そのコマンドを `LSTEP2HARNESS_WRANGLER`（例: `LSTEP2HARNESS_WRANGLER="<切り替えコマンド>"`）で渡す
-- 「データベースを読めませんでした」と出たら、Cloudflare にログインしていない。`npx wrangler@4.150.0 login` を実行し（ブラウザが開く）、利用者に **L Harness を入れた Cloudflare アカウント**でログインして許可してもらう。終わったら `connect` をやり直す
+- API トークンを使う場合は、`connect` の前に移行ツールの `.env` を用意する。無ければ `.env.example` をコピーし、`chmod 600 .env` を実行する。利用者本人に L Harness を入れた Cloudflare の `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` を貼ってもらう。入力後はそのまま `connect` を実行する
+- ブラウザ認証を使う場合は `npm run wrangler -- login` を実行し、利用者本人に L Harness を入れた Cloudflare アカウントで認証してもらう。既にそのアカウントでログイン済みなら、そのまま `connect` を実行できる
+- 「データベースを読めませんでした」と出たら、その下の具体的なエラーを確認する。認証や権限のエラーなら、選んだ認証方式に沿ってトークンの権限・対象アカウントかブラウザ認証先を確かめる。D1 が見つからない場合はデータベース名とアカウントを確かめる
+- 複数の Cloudflare アカウントを自前のコマンドで切り替えている場合は、`LSTEP2HARNESS_WRANGLER` で起動コマンドを指定できる
 - 「導入フォルダが見つかりません」なら、利用者に L Harness を入れたフォルダを聞いて `--harness-dir <フォルダ>` を付ける。分からなければ D1 の名前と Worker の URL を聞いて `--d1 <名前> --harness-url <URL>`
 - 「複数のアカウントがあります」なら、表示された一覧（ID・名前・友だちの人数）を伝えて、移す先を選んでもらい `--line-account-id <ID>` を付けてやり直す
 - 結果の JSON の `account`（移行先の名前・今いる友だちの人数）を伝え、**Lステップと同じ LINE 公式アカウントか**を確かめてもらう

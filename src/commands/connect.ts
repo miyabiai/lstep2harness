@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { assertHarnessPlatform, WRANGLER_VERSION } from "../d1/wrangler.js";
+import { WranglerD1, assertHarnessPlatform } from "../d1/wrangler.js";
 import { HarnessApi, HarnessApiError } from "../harness/api.js";
 import type { HarnessDatabase } from "../harness/database.js";
 import { connectionPath, findHarnessInstall, openD1, saveConnection, type HarnessConnection } from "../harness/connection.js";
@@ -71,14 +71,20 @@ export async function runConnect(options: ConnectOptions, dependencies: ConnectD
     cloudflare_account_id: env.CLOUDFLARE_ACCOUNT_ID?.trim() || trusted?.accountId,
     line_account_id: "",
   };
-  const database = (dependencies.openDatabase ?? ((c, local) => openD1(c, local)))(connection, Boolean(options.local));
+  const local = Boolean(options.local);
+  const database = dependencies.openDatabase
+    ? dependencies.openDatabase(connection, local)
+    : openD1(connection, local, env);
   let accounts: AccountRow[];
   try {
-    // 認証情報の列は読まない
-    // 認証情報の列（トークン・シークレット）は読まない。チャネル ID は秘密ではなく、URL の先の L Harness と同じ導入先かの照合に使う
-    accounts = await database.query<AccountRow>("SELECT a.id,a.name,a.channel_id,a.is_active,(SELECT COUNT(*) FROM friends f WHERE f.line_account_id=a.id) AS friends FROM line_accounts a ORDER BY a.display_order, a.id");
+    // 認証情報の列（トークン・シークレット）は読まない。チャネル ID は URL の先との照合に使う
+    const sql = "SELECT a.id,a.name,a.channel_id,a.is_active,(SELECT COUNT(*) FROM friends f WHERE f.line_account_id=a.id) AS friends FROM line_accounts a ORDER BY a.display_order, a.id";
+    accounts = await (database instanceof WranglerD1 ? database.queryStatic<AccountRow>(sql) : database.query<AccountRow>(sql));
+    if (accounts.some((account) => typeof account.id !== "string" || !account.id)) {
+      throw new Error("D1 の応答に LINE アカウントの ID がありません。移行先を保存せずに停止しました");
+    }
   } catch (error) {
-    throw new Error(`L Harness のデータベースを読めませんでした。L Harness と同じ Cloudflare アカウントに wrangler でログインしているか（npx wrangler@${WRANGLER_VERSION} login）、D1 の名前を確認してください。\n${(error as Error).message}`);
+    throw new Error(`L Harness のデータベースを読めませんでした。\n${(error as Error).message}`);
   }
   const chosen = options.lineAccountId
     ? accounts.find((account) => account.id === options.lineAccountId)

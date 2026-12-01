@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { writePrivateFile } from "../util.js";
 import type { HarnessDatabase } from "../harness/database.js";
 
@@ -17,19 +18,19 @@ export interface WranglerD1Options {
   /** --remote（既定）/ --local */
   remote?: boolean;
   env?: Record<string, string>;
-  /** wrangler の起動コマンド（既定: 手元の wrangler、無ければ版を固定した npx） */
+  /** wrangler の起動コマンド（既定: このツールの npm ci で導入した Wrangler） */
   command?: string[];
 }
 
-/** npx で取ってくる wrangler の版。最新版をその場で取らないよう固定する（bridge/package.json と揃える） */
-export const WRANGLER_VERSION = "4.150.0";
+const WRANGLER_BIN = fileURLToPath(new URL("../../node_modules/wrangler/bin/wrangler.js", import.meta.url));
 
-/** 使う wrangler の起動コマンド。LSTEP2HARNESS_WRANGLER → dir の node_modules → 版を固定した npx の順 */
-export function wranglerCommand(dir?: string, override = process.env.LSTEP2HARNESS_WRANGLER): string[] {
+/** 接続先の設定フォルダがどこでも、このツールが導入した版を同じ Node.js で起動する。 */
+export function wranglerCommand(override = process.env.LSTEP2HARNESS_WRANGLER): string[] {
   if (override?.trim()) return override.trim().split(/\s+/);
-  const bin = dir ? join(dir, "node_modules", ".bin", "wrangler") : null;
-  if (bin && existsSync(bin)) return [bin];
-  return ["npx", "--yes", `wrangler@${WRANGLER_VERSION}`];
+  if (!existsSync(WRANGLER_BIN)) {
+    throw new Error("Wrangler がインストールされていません。この移行ツールのフォルダで npm ci --include=optional を実行してください");
+  }
+  return [process.execPath, WRANGLER_BIN];
 }
 
 /**
@@ -58,8 +59,8 @@ export function wranglerEnv(extra: Record<string, string> = {}, base: NodeJS.Pro
   return env;
 }
 
-export const runWrangler: WranglerRunner = (args, opts) => {
-  const [cmd, ...pre] = opts.command ?? wranglerCommand(opts.cwd);
+export const runWrangler: WranglerRunner = async (args, opts) => {
+  const [cmd, ...pre] = opts.command ?? wranglerCommand();
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, [...pre, ...args], {
       cwd: opts.cwd ?? process.cwd(),
@@ -73,7 +74,9 @@ export const runWrangler: WranglerRunner = (args, opts) => {
     child.stderr.setEncoding("utf8");
     child.stdout.on("data", (d: string) => (stdout += d));
     child.stderr.on("data", (d: string) => (stderr += d));
-    child.on("error", reject);
+    child.on("error", (error: NodeJS.ErrnoException) => {
+      reject(new Error(`Wrangler を起動できませんでした (${error.code ?? "unknown"})。npm run wrangler -- --version で起動を確認してください。LSTEP2HARNESS_WRANGLER を設定している場合は、そのコマンドも確認してください`));
+    });
     child.on("close", (code) => resolve({ code: code ?? 1, stdout, stderr }));
   });
 };
@@ -142,15 +145,28 @@ export class WranglerD1 implements HarnessDatabase {
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
-      const start = stdout.indexOf("[");
-      if (start < 0) throw new Error("wrangler の結果を読み取れませんでした");
-      const parsed = JSON.parse(stdout.slice(start)) as Array<{ results?: Array<Record<string, unknown>> }>;
-      return parsed.map((entry) => entry.results ?? []);
+      return this.parseQueryRows(stdout);
     });
   }
 
   async query<T = Record<string, unknown>>(sql: string): Promise<T[]> {
     return ((await this.queryMany([sql]))[0] ?? []) as T[];
+  }
+
+  private parseQueryRows(stdout: string): Array<Array<Record<string, unknown>>> {
+    const start = stdout.indexOf("[");
+    if (start < 0) throw new Error("wrangler の結果を読み取れませんでした");
+    const parsed = JSON.parse(stdout.slice(start)) as Array<{ results?: Array<Record<string, unknown>> }>;
+    return parsed.map((entry) => entry.results ?? []);
+  }
+
+  /** 利用者の値を含まない固定の SELECT 専用。リモートの --file は取り込みの集計が返る。 */
+  async queryStatic<T>(sql: string): Promise<T[]> {
+    if (this.opts.remote === false) return this.query<T>(sql);
+    return this.withRetry(async () => {
+      const stdout = await this.execute(["--command", sql, "--json", "--yes"]);
+      return (this.parseQueryRows(stdout)[0] ?? []) as T[];
+    });
   }
 
   /** 今の状態に戻すための D1 Time Travel のしおり（remote のみ。取れなければ null） */

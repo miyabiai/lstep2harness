@@ -105,13 +105,44 @@ describe("wrangler 経由の D1", () => {
     expect(wranglerEnv({}, { WRANGLER_WRITE_LOGS: "true" }).WRANGLER_WRITE_LOGS).toBe("false");
   });
 
-  it("起動コマンドを差し替えられ、無ければ版を固定した npx を使う", () => {
-    expect(wranglerCommand(undefined, "my-wrangler --profile a")).toEqual(["my-wrangler", "--profile", "a"]);
-    expect(wranglerCommand("/nonexistent", "")).toEqual(["npx", "--yes", "wrangler@4.150.0"]);
+  it("接続先の作業場所から、このツールに入れた Wrangler を同じ Node.js で起動する", async () => {
+    expect(wranglerCommand("my-wrangler --profile a")).toEqual(["my-wrangler", "--profile", "a"]);
+    const command = wranglerCommand("");
+    expect(command[0]).toBe(process.execPath);
+    expect(command[1]).toMatch(/node_modules[/\\]wrangler[/\\]bin[/\\]wrangler\.js$/);
+    const result = await runWrangler(["--version"], { databaseName: "unused", command, cwd: temporary() });
+    expect(result.code).toBe(0);
+    expect(result.stdout).toMatch(/\b4\.150\.0\b/);
+  });
+
+  it("接続用の固定 SELECT はインポートせず D1 の行を受け取る", async () => {
+    const runner: WranglerRunner = async (args) => {
+      expect(args).toEqual(["d1", "execute", "line-harness", "--remote", "--command", "SELECT 1", "--json", "--yes"]);
+      return { code: 0, stdout: '[{"results":[{"v":1}]}]', stderr: "" };
+    };
+    const database = new WranglerD1({ databaseName: "line-harness" }, runner);
+    expect(await database.queryStatic("SELECT 1")).toEqual([{ v: 1 }]);
+  });
+
+  it("起動ファイルが無い場合は Wrangler の起動エラーとして伝える", async () => {
+    await expect(runWrangler([], { databaseName: "unused", command: [join(temporary(), "missing")] }))
+      .rejects.toThrow(/Wrangler を起動できませんでした \(ENOENT\)/);
   });
 });
 
 describe("connect", () => {
+  it("D1 の集計を移行先アカウントとして保存しない", async () => {
+    const db = new WranglerD1({ databaseName: "line-harness" }, async () => ({
+      code: 0,
+      stdout: '[{"results":[{"Total queries executed":1,"Rows read":1}]}]',
+      stderr: "",
+    }));
+    const cwd = temporary();
+    await expect(runConnect({ cwd, d1: "line-harness", env: {} }, { openDatabase: () => db }))
+      .rejects.toThrow("D1 の応答に LINE アカウントの ID がありません");
+    expect(existsSync(join(cwd, "lstep2harness.config.json"))).toBe(false);
+  });
+
   it("導入フォルダから読み、アカウントが1つならそれを選び、秘密を書かずに保存する", async () => {
     const cwd = temporary();
     const install = join(cwd, "line-harness");
@@ -310,15 +341,20 @@ describe("bridge コマンド", () => {
   it("秘密は引数でなく標準入力で渡し、転送先 URL は本人だけが読めるファイルに出す", async () => {
     const cwd = temporary();
     const database = harnessDb([["acc-1", "本店", 1]]);
-    const calls: Array<{ args: string[]; input?: string; env?: Record<string, string> }> = [];
-    const run: CommandRunner = async (_cmd, args, _cwd, input, env) => { calls.push({ args, input, env }); return ""; };
+    const calls: Array<{ cmd: string; args: string[]; input?: string; env?: Record<string, string> }> = [];
+    const run: CommandRunner = async (cmd, args, _cwd, input, env) => { calls.push({ cmd, args, input, env }); return ""; };
     const result = await runBridge(connection, {
       cwd, deploy: true, database, run,
       env: { LINE_CHANNEL_SECRET: "fictional-channel-secret", CLOUDFLARE_API_TOKEN: "cf-token", LSTEP2HARNESS_WRANGLER: "" },
       fetchImpl: async () => jsonResponse(200, { result: { subdomain: "fictional-sub" } }),
     });
     expect(result).toMatchObject({ deployed: true, urlComplete: true, activeAutomations: { scenarios: 0, autoReplies: 0, automations: 0 } });
-    expect(calls.map((call) => call.args.slice(-3).join(" "))).toEqual(["--yes wrangler@4.150.0 deploy", "secret put LINE_CHANNEL_SECRET", "secret put PATH_TOKEN"]);
+    const [node, entry] = wranglerCommand("");
+    expect(calls.map((call) => [call.cmd, ...call.args])).toEqual([
+      [node, entry, "deploy"],
+      [node, entry, "secret", "put", "LINE_CHANNEL_SECRET"],
+      [node, entry, "secret", "put", "PATH_TOKEN"],
+    ]);
     expect(calls.flatMap((call) => call.args).join(" ")).not.toContain("fictional-channel-secret");
     expect(calls[1].input).toBe("fictional-channel-secret");
     expect(calls[2].input).toMatch(/^[A-Za-z0-9]{48}$/);

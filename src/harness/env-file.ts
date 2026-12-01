@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 export const HARNESS_ENV_SLOTS: Array<{ key: string; note: string }> = [
   { key: "HARNESS_API_KEY", note: "L Harness の API キー（create-line-harness の完了画面の API Key）。リッチメニューの取り込み・アイコンの取り直しに使う" },
   { key: "LINE_CHANNEL_SECRET", note: "LINE Developers の Messaging API チャネルの「チャネルシークレット」。並行運用ブリッジだけで使う" },
-  { key: "CLOUDFLARE_API_TOKEN", note: "（任意）wrangler login を使わずに D1 へ書き込むときだけ" },
+  { key: "CLOUDFLARE_API_TOKEN", note: "Wrangler のブラウザ認証を使わず Cloudflare D1 に接続するとき" },
   { key: "CLOUDFLARE_ACCOUNT_ID", note: "（任意）上と組で使う Cloudflare のアカウントID" },
 ];
 

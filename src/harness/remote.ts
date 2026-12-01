@@ -123,7 +123,7 @@ export async function inspectHarness(database: HarnessDatabase, lineAccountId: s
   try {
     tables = await database.query<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('line_accounts','friends','tags')");
   } catch (error) {
-    throw new HarnessCheckError(`L Harness のデータベースを読めませんでした。wrangler のログイン（同じ Cloudflare アカウント）とデータベース名を確認してください。\n${(error as Error).message}`);
+    throw new HarnessCheckError(`L Harness のデータベースを読めませんでした。\n${(error as Error).message}`);
   }
   if (tables.length !== 3) throw new HarnessCheckError("指定のデータベースに L Harness の表（line_accounts・friends・tags）がありません。L Harness の D1 か確認してください");
   const accounts = await database.query<{ id: string; name: string; is_active: number }>(`SELECT id,name,is_active FROM line_accounts WHERE id=${quote(lineAccountId)}`);

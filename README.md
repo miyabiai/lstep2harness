@@ -31,7 +31,7 @@ AI は [AGENTS.md](AGENTS.md) の手順で進めます（Claude Code は [CLAUDE
 
 | いつ | すること |
 |---|---|
-| 最初に1回 | Cloudflare へのログイン（L Harness を入れたアカウント。ブラウザが開きます。ログイン済みなら不要） |
+| 最初に1回 | L Harness を入れた Cloudflare の API トークンとアカウント ID を `.env` に貼るか、ブラウザで認証する（認証済みなら不要） |
 | 最初に1回 | `.env` を開いて、L Harness の API キーを貼る（値はチャットに書きません） |
 | 公式APIで取得するとき | Lステップの「API連携→認証」で取得したトークンを、`.env` の `LSTEP_API_TOKEN` に本人が保存する（値はチャットに書きません） |
 | 管理画面の設定も補うとき | 内部の読み取り口を使ってよいか AI に返事をし、取得専用の Chrome で、APIと同じLステップアカウントにログイン（`--route hybrid`。APIトークンも必要） |
@@ -58,7 +58,8 @@ AI は [AGENTS.md](AGENTS.md) の手順で進めます（Claude Code は [CLAUDE
 | セットアップ済みの L Harness | `npx create-line-harness` を最後まで終えていること |
 | L Harness の API キー | セットアップ完了画面の「API Key」。リッチメニューの取り込み・アイコンの取り直しに使います |
 | Lステップの API トークン | プロプラン以上と API 連携オプションが必要。「API連携→認証」のトークンを `.env` の `LSTEP_API_TOKEN` に本人が保存します |
-| Cloudflare へのログイン | `npx wrangler@4.150.0 login`（L Harness と同じアカウント）。または `.env` に `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` |
+| Wrangler | `npm ci --include=optional` で導入します。Mac は macOS 13.5 以上。M1・M2 などの Apple Silicon では ARM64 版の Node.js を使います |
+| Cloudflare の認証 | L Harness と同じアカウントの `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` を `.env` に入れるか、`npm run wrangler -- login` でブラウザ認証します |
 | Google Chrome | `--route hybrid` で管理画面の設定も補う場合など（このツールは Chrome を入れません） |
 
 L Harness をこれから新しく用意する場合は、[LINE の接続情報](docs/tutorials/index.html#line-messaging-api)・[LINE ログイン](docs/tutorials/index.html#line-login)・[LIFF](docs/tutorials/index.html#liff)・[Cloudflare](docs/tutorials/index.html#cloudflare-account)の案内を使えます。L Harness の作成そのものは、開発元のセットアップ手順で進めます。
@@ -194,8 +195,10 @@ node dist/cli.js migrate --db ./data/test.sqlite --line-account-id trial
 ## 自分でコマンドを打つ場合
 
 ```sh
-npm ci
-npx wrangler@4.150.0 login                           # L Harness と同じ Cloudflare アカウント
+npm ci --include=optional
+npm run wrangler -- --version                       # ここで Wrangler が起動することを確認
+# APIトークンを使う場合は、.env.example を参考に .env を用意し、権限を chmod 600 .env にする
+# ブラウザ認証を使う場合は npm run wrangler -- login
 node dist/cli.js connect                             # つなぎ先を lstep2harness.config.json に保存（.env に空の欄を足す）
 node dist/cli.js guide                               # 人が行う操作の案内ページの場所を表示
 node dist/cli.js migrate --harness                   # 取得して計画まで。投入はしない
@@ -215,7 +218,7 @@ node dist/cli.js bridge --deploy                     # 並行運用するとき
 - `extract` は `api` と取得済みJSONの `browser` 読み込み用です。組み合わせ取得には `migrate --route hybrid` を使ってください
 - 取得した内容と移行計画は、ツール専用の場所の `runs/run-…` に取得ごとに保存します（macOS・Linux ではフォルダ 0700・ファイル 0600。Windows ではこの権限を設定できないため、保存先フォルダのアクセス権をご自身で確認してください）。保存先は `LSTEP2HARNESS_DATA_DIR`（ツール専用の絶対パス）で変えられます。指定しないときは OS のアプリ用データ領域（macOS は `~/Library/Application Support/lstep2harness`）です。保存した記録は自動では消しません
 - 投入・照合の SQL（LINEユーザーID・タグ名などを含む）は、実行した利用者だけが読める一時ファイルで wrangler に渡し、終わったら消します。wrangler 自身のログファイル（照合で読み出した顧客データが入る）は書かないよう指定しています
-- wrangler は、手元に無ければ版を固定して `npx wrangler@<版>` で起動します。起動のしかたは `LSTEP2HARNESS_WRANGLER`（例: 複数の Cloudflare アカウントを切り替える自前のコマンド）で変えられます
+- 既定では、この移行ツールの `npm ci` で入れた Wrangler を起動します。複数の Cloudflare アカウントを切り替える自前の起動コマンドがある場合は `LSTEP2HARNESS_WRANGLER` で指定できます
 - 秘密の値（`LSTEP_API_TOKEN`・`HARNESS_API_KEY`・`LINE_CHANNEL_SECRET`・Cloudflare のトークン）は `.env` に置きます。`.env`・`lstep2harness.config.json`・`.lstep2harness/` は人に渡さないでください
 
 ### プロフィール更新後にもう一度照合する
